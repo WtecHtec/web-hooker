@@ -22,6 +22,10 @@ function deepMerge(target: any, source: any) {
   return target;
 }
 
+function isStaticResource(url: string) {
+  return /\.(js|css|png|jpg|jpeg|gif|svg|woff|woff2|ttf|map)/.test(url);
+}
+
 function SidePanel() {
   const [wsUrl, setWsUrl] = useState('ws://localhost:3000'); // 默认地址
   const [connectUrl, setConnectUrl] = useState(wsUrl); // 实际连接的 URL
@@ -81,7 +85,7 @@ function SidePanel() {
       try {
         const dataObj = JSON.parse(data);
         const { requestId, payload } = dataObj;
-        const { url, optionurl, sourceid, method = 'GET', headers = {}, body = null, credentials = 'omit' } = payload || {};
+        const { url, optionurl, sourceid, method = 'GET', headers = {}, body = null, options } = payload || {};
         const tabId = Number(sourceid)
         if (tabMap.has( tabId)) {
           const apiData = tabMap.get(tabId);
@@ -114,7 +118,7 @@ function SidePanel() {
                 tabId: apiData.tabId,
                 headers: newHeaders,
                 body: newBody,
-                credentials,
+                options,
               },
             },
             result => {
@@ -140,12 +144,13 @@ function SidePanel() {
     }
   }, [latestMessage, sendMessage]);
 
+
   // 拦截xhr
   useEffect(() => {
     const handle = (msg, sender) => {
       if (msg?.type === 'xhr-intercept-response') {
         console.log('Content -> SidePanel:', msg.payload);
-        if (tabMap.has(msg.tabId)) {
+        if (tabMap.has(msg.tabId) && !isStaticResource(msg.payload.url)) {
           const record = tabMap.get(msg.tabId);
           record.datas = [...record.datas, msg.payload];
           setTabs(prev => {
@@ -156,9 +161,18 @@ function SidePanel() {
         }
       }
     };
+    const handleRemoved = (tabId: number, removeInfo: chrome.tabs.TabRemoveInfo) => {
+      if (tabMap.has(tabId)) {
+        tabMap.delete(tabId)
+      }
+      setTabs(prev => prev.filter(tab => tab.tabId !== tabId));
+    };
+  
+    chrome.tabs.onRemoved.addListener(handleRemoved);
     chrome.runtime.onMessage.addListener(handle);
     return () => {
       chrome.runtime.onMessage.removeListener(handle);
+      chrome.tabs.onRemoved.removeListener(handleRemoved);
     };
   }, []);
   const connectWs = () => {
@@ -186,18 +200,18 @@ function SidePanel() {
           打开
         </Button>
       </div>
-
-      <Collapse accordion>
+      
+      <Collapse accordion className={`${tabs.length ? 'visible' : 'hidden'}`}>
         {tabs.map((item, i) => (
           <Collapse.Panel header={item.origin} key={i}>
             <div className="space-y-2">
               <div>Source ID: {item.tabId}</div>
-
               {item.datas && item.datas.length
                 ? item.datas.map(ditem => {
                     return (
                       <div>
-                        {ditem.url} <Button onClick={() => sendMsg(item, ditem)}>发送消息</Button>
+                        {ditem.url} 
+                        {/* <Button onClick={() => sendMsg(item, ditem)}>发送消息</Button> */}
                       </div>
                     );
                   })

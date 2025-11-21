@@ -1,17 +1,18 @@
 
 
-async function reRequestFetch({ method, url, headers, body, credentials = 'omit' }, requestId) {
+async function reRequestFetch({ method, url, headers, body, options }, requestId) {
     try {
         console.log(" method, url, headers, body",  method, url, headers, body)
         const fetchOptions: RequestInit = {
             method,
             headers: headers ? { ...headers } : undefined,
             body: body || undefined,
-            credentials: credentials // 🔥 保持网页 session/cookie
+            ...options,
         };
 
         const response = await fetch(url, fetchOptions);
-
+        
+        console.log("response:", response)
         // clone 响应体，防止消费掉
         const text = await response.clone().text();
 

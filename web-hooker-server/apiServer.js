@@ -12,7 +12,7 @@ export function createApiServer(app, port = 3000) {
       }
 
        // credentials:  omit\same-origin\include
-      const { method = 'GET', url, headers = {}, body = null, optionurl = '', sourceid, credentials = 'omit' } = req.body;
+      const { method = 'GET', url, headers = {}, body = null, optionurl = '', sourceid, options, payload = {} } = req.body;
       if (!url || !sourceid) return res.status(400).json({ error: 'missing url or sourceid' });
 
       const requestId = genRequestId();
@@ -28,11 +28,16 @@ export function createApiServer(app, port = 3000) {
 
       // 简单策略：选择第一个客户端
       const targetWs = clients.values().next().value;
-
+      let newUrl = url;
+      const { apisource } = payload || {}
+      if (apisource === 'ebk') {
+        const { _fxpcqlniredt } =  payload || {}
+        newUrl =   `${url}?_fxpcqlniredt=${_fxpcqlniredt}&x-traceID=${_fxpcqlniredt}-${new Date().getTime()}-${Math.floor(1e7 * Math.random())}`;
+      }
       sendToClient(targetWs, {
         type: 'request',
         requestId,
-        payload: { method, url, headers, body, optionurl, sourceid, credentials }
+        payload: { method, url: newUrl, headers, body, optionurl, sourceid, options }
       });
 
       const result = await promise;
