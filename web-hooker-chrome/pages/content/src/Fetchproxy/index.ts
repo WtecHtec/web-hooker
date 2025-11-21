@@ -1,12 +1,13 @@
 
 
-async function reRequestFetch({ method, url, headers, body }, requestId) {
+async function reRequestFetch({ method, url, headers, body, credentials = 'omit' }, requestId) {
     try {
+        console.log(" method, url, headers, body",  method, url, headers, body)
         const fetchOptions: RequestInit = {
             method,
             headers: headers ? { ...headers } : undefined,
             body: body || undefined,
-            credentials: 'include' // 🔥 保持网页 session/cookie
+            credentials: credentials // 🔥 保持网页 session/cookie
         };
 
         const response = await fetch(url, fetchOptions);
@@ -63,7 +64,7 @@ const handleSendBackgroudByFecthproxy = () => {
         if (!event.data || event.data.source !== "web-hooker-extension") return;
 
         if (event.data?.from === "background" && event.data?.type === "fetch-request") {
-             console.log("event.data.payload:::", event.data.payload)
+            console.log("event.data.payload:::", event.data.payload)
             reRequestFetch(event.data.payload, event.data.requestId);
         }
     });

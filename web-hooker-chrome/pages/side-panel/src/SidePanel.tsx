@@ -3,11 +3,30 @@ import { useEffect, useState } from 'react';
 import { withErrorBoundary, withSuspense } from '@extension/shared';
 import { ErrorDisplay, LoadingSpinner } from '@extension/ui';
 
-import { Collapse, Button, Input, message } from 'antd';
+import { Collapse, Button, Input, message, Space } from 'antd';
+import { useMyWebSocket } from './hooks/useMyWebSocket';
 
 const tabMap = new Map();
 
+function deepMerge(target: any, source: any) {
+  for (const key in source) {
+    if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      if (!target[key] || typeof target[key] !== 'object') {
+        target[key] = {};
+      }
+      deepMerge(target[key], source[key]);
+    } else {
+      target[key] = source[key];
+    }
+  }
+  return target;
+}
+
 function SidePanel() {
+  const [wsUrl, setWsUrl] = useState('ws://localhost:3000'); // 默认地址
+  const [connectUrl, setConnectUrl] = useState(wsUrl); // 实际连接的 URL
+  const { sendMessage, latestMessage, readyState } = useMyWebSocket(connectUrl);
+
   const [url, setUrl] = useState('');
   const [tabs, setTabs] = useState([]);
 
@@ -35,14 +54,6 @@ function SidePanel() {
 
   const sendMsg = async (item, ditem) => {
     console.log('发送——————', item);
-    // chrome.tabs.sendMessage(tabId, { type: 'from-side-panel', payload: 'hello from side panel' }, res => {
-    //   if (chrome.runtime.lastError) {
-    //     message.error('发送失败: ' + chrome.runtime.lastError.message);
-    //   } else {
-    //     message.success('已发送');
-    //   }
-    // });
-
     // source_id \ option_url \ target_url \ body \ params
 
     chrome.runtime.sendMessage(
@@ -62,6 +73,72 @@ function SidePanel() {
       },
     );
   };
+
+  useEffect(() => {
+    console.log('readyState', latestMessage);
+    if (latestMessage) {
+      const { data } = latestMessage;
+      try {
+        const dataObj = JSON.parse(data);
+        const { requestId, payload } = dataObj;
+        const { url, optionurl, sourceid, method = 'GET', headers = {}, body = null, credentials = 'omit' } = payload || {};
+        const tabId = Number(sourceid)
+        if (tabMap.has( tabId)) {
+          const apiData = tabMap.get(tabId);
+          // 获取当前的 method \ headers
+          const option = apiData.datas.find(item => {
+            if (optionurl) {
+              return item.url.indexOf(optionurl) > -1
+            } else {
+              return item.url.indexOf(url) > -1
+            }
+          } ) || {};
+          
+          console.log("option----", option)
+          const newHeaders = deepMerge(option.headers || {}, headers)
+          let newBody = option.body;
+          if (option.body && body) {
+            newBody = JSON.stringify(deepMerge(JSON.parse(option.body), body));
+          }
+          // 发起请求
+          chrome.runtime.sendMessage(
+            {
+              source: 'web-hooker-extension',
+              type: 'fetch-request',
+              from: 'sidepanel',
+              to: 'backgroud',
+              origin: apiData.origin,
+              payload: {
+                url,
+                method,
+                tabId: apiData.tabId,
+                headers: newHeaders,
+                body: newBody,
+                credentials,
+              },
+            },
+            result => {
+              sendMessage(JSON.stringify({
+                type: 'response',
+                requestId,
+                result,
+              }) )
+            },
+          );
+        }  else {
+          console.log("没找到 tab", sourceid)
+          sendMessage(JSON.stringify({
+            type: 'response',
+            requestId,
+            code: '201',
+            result: "没找到 tab",
+          }) )
+        }
+      } catch (error) {
+        console.error("处理异常 side panel:",error)
+      }
+    }
+  }, [latestMessage, sendMessage]);
 
   // 拦截xhr
   useEffect(() => {
@@ -84,9 +161,25 @@ function SidePanel() {
       chrome.runtime.onMessage.removeListener(handle);
     };
   }, []);
+  const connectWs = () => {
+    setConnectUrl(wsUrl); // 设置新的 WS 地址，会重新连接
+  };
 
   return (
     <div className="space-y-4 p-4">
+      <Space style={{ marginBottom: 12 }}>
+        <Input
+          placeholder="输入 WS 地址"
+          value={wsUrl}
+          onChange={e => setWsUrl(e.target.value)}
+          style={{ width: 250 }}
+        />
+        <Button onClick={connectWs}>连接 WS</Button>
+      </Space>
+      <div style={{ marginTop: 12 }}>
+        WS 状态: {readyState === 0 ? '连接中' : readyState === 1 ? '已连接' : readyState === 2 ? '关闭中' : '已关闭'}
+      </div>
+
       <div className="flex space-x-2">
         <Input placeholder="输入 URL..." value={url} onChange={e => setUrl(e.target.value)} />
         <Button type="primary" onClick={openTab}>
@@ -104,7 +197,6 @@ function SidePanel() {
                 ? item.datas.map(ditem => {
                     return (
                       <div>
-                        {' '}
                         {ditem.url} <Button onClick={() => sendMsg(item, ditem)}>发送消息</Button>
                       </div>
                     );

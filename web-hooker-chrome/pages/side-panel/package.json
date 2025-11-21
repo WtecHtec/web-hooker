@@ -24,6 +24,7 @@
     "@extension/shared": "workspace:*",
     "@extension/storage": "workspace:*",
     "@extension/ui": "workspace:*",
+    "ahooks": "^3.9.6",
     "antd": "^5.29.1"
   },
   "devDependencies": {
