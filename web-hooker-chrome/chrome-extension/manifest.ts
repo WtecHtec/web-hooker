@@ -44,8 +44,7 @@ const manifest = {
   content_scripts: [
     {
       matches: ['http://*/*', 'https://*/*', '<all_urls>'],
-      js: ['content/messagebridge.iife.js'],
-      run_at: "document_start"
+      js: ['content/messagebridge.iife.js', 'content/fetchmessagebridge.iife.js']
     },
   ],
   devtools_page: 'devtools/index.html',

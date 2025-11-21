@@ -1,6 +1,6 @@
 
 
-async function reRequestFetch({ method, url, headers, body }) {
+async function reRequestFetch({ method, url, headers, body }, requestId) {
     try {
         const fetchOptions: RequestInit = {
             method,
@@ -19,24 +19,34 @@ async function reRequestFetch({ method, url, headers, body }) {
             body: text
         });
 
-        // 可选择发消息给 background
+        // 发送到 content 转发
         window.postMessage({
             source: "web-hooker-extension",
             type: "fetch-request-replay",
             from: "inject",
             to: "background",
+            requestId,
             payload: {
                 method,
                 url,
-                requestBody: body,
+                body: body,
                 status: response.status,
-                responseText: text
+                response: text
             }
         });
 
         return response;
     } catch (err) {
-        console.error('fetch 重放失败:', err);
+        console.error('fetch 请求失败:', err);
+        window.postMessage({
+            source: "web-hooker-extension",
+            type: "fetch-request-replay",
+            from: "inject",
+            to: "background",
+            error: err,
+            requestId,
+            payload: null
+        });
         return null;
     }
 }
@@ -45,12 +55,16 @@ async function reRequestFetch({ method, url, headers, body }) {
  *  触发 fetch 请求
  */
 const handleSendBackgroudByFecthproxy = () => {
+    if ((window as any)._web_hooker_fetchproxy_js_added) return;
+    (window as any)._web_hooker_fetchproxy_js_added = true
+    console.log("注入 fetch-request iife")
     window.addEventListener("message", (event) => {
         if (event.source !== window) return;
         if (!event.data || event.data.source !== "web-hooker-extension") return;
 
         if (event.data?.from === "background" && event.data?.type === "fetch-request") {
-            reRequestFetch(event.data.payload);
+             console.log("event.data.payload:::", event.data.payload)
+            reRequestFetch(event.data.payload, event.data.requestId);
         }
     });
 }
