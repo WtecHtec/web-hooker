@@ -24,6 +24,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
+const cachePayload = new Map<string, any>();
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   console.log('[backgroud] 收到消息:', msg, sender?.tab?.id);
 
@@ -34,6 +36,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       from: 'background',
       tabId: sender?.tab?.id,
     });
+    if (msg.requestId && cachePayload.has(msg.requestId)) {
+      const { message, result, sendResponse } = cachePayload.get(msg.requestId);
+      const { url } = msg.payload;
+      console.log('[backgroud] 接收发起请求 workflow', msg, message, result);
+
+      message.payload.intercept.urls.forEach(item => {
+        const { url: itemUrl, value, regexp } = item;
+        if (regexp) {
+          try {
+            if (new RegExp(regexp).test(url)) {
+              result.push({
+                value,
+                reponse: msg.payload,
+              });
+            }
+          } catch (err) {
+            result.push({
+              value,
+              error: err,
+            });
+          }
+        } else if (itemUrl === url) {
+          result.push({
+            value,
+            reponse: msg.payload,
+          });
+        }
+      });
+      cachePayload.set(msg.requestId, { message, result, sendResponse });
+
+      if (result.length >= message.payload.intercept.urls.length) {
+        sendResponse?.(result);
+
+        cachePayload.delete(msg.requestId);
+      }
+    }
   } else if (msg?.type === 'fetch-request' && msg.origin) {
     const { url, method, body, headers, tabId, options } = msg.payload;
     chrome.tabs.sendMessage(
@@ -58,7 +96,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     );
     return true;
   } else if (msg?.type === 'workflow-request' && msg.origin) {
-    const { tabId } = msg.payload;
+    const { tabId, mode } = msg.payload;
+    const requestId = `${Date.now()}-${Math.random()}`;
+    cachePayload.set(requestId, { sendResponse, message: msg, result: [] });
     chrome.tabs.sendMessage(
       tabId,
       {
@@ -66,13 +106,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         from: 'background',
         type: 'workflow-request',
         origin: msg.origin,
+        requestId,
         payload: {
           ...msg.payload,
         },
       },
       result => {
         console.log('[backgroud]响应结果 workflow-request:', result);
-        sendResponse(result);
       },
     );
     return true;

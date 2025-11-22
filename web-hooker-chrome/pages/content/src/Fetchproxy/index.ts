@@ -1,5 +1,3 @@
-
-
 /* ------------------ 通用 Sleep ------------------ */
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -53,175 +51,174 @@ export async function retryWrapper(fn, limit) {
   }
 }
 
-
 export async function doFocus(step) {
-    const { selector, retry = 3, timeout = 5000 } = step;
-    await retryWrapper(async () => {
-      const el = await waitForElement(selector, timeout) as any;
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+  const { selector, retry = 3, timeout = 5000 } = step;
+  await retryWrapper(async () => {
+    const el = (await waitForElement(selector, timeout)) as any;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-      el.dispatchEvent(new Event("mousedown", { bubbles: true }));
-      el.dispatchEvent(new Event("focus", { bubbles: true }));
-      el.focus();
-      el.click();
-    }, retry);
-  }
+    el.dispatchEvent(new Event('mousedown', { bubbles: true }));
+    el.dispatchEvent(new Event('focus', { bubbles: true }));
+    el.focus();
+    el.click();
+  }, retry);
+}
 
-export  async function doInput(step) {
-    const { selector, value, retry = 3, timeout = 5000, mode = "type", speed = 40 } = step;
+export async function doInput(step) {
+  const { selector, value, retry = 3, timeout = 5000, mode = 'type', speed = 40 } = step;
 
-    await retryWrapper(async () => {
-      const el = await waitForElement(selector, timeout) as any;
+  await retryWrapper(async () => {
+    const el = (await waitForElement(selector, timeout)) as any;
 
-      el.focus();
-      el.click();
+    el.focus();
+    el.click();
 
-      if (mode === "set") {
-        setElementValue(el, value);
-        fireInputEvents(el);
-      } else if (mode === 'inner_text') {
-        el.innerText = value
-        fireInputEvents(el);
-      } else {
-        el.value = "";
-        for (const ch of value) {
-          setElementValue(el, el.value + ch);
-          fireInputEvents(el);
-          await sleep(speed);
-        }
-      }
-    }, retry);
-  }
-
-  export async function doClick(step) {
-    const { selector, retry = 3, timeout = 5000 } = step;
-
-    await retryWrapper(async () => {
-      const el = await waitForElement(selector, timeout) as any;
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.click();
-      el.dispatchEvent(new Event("click", { bubbles: true }));
-    }, retry);
-  }
-
-
- export async function doPaste(step) {
-    const { selector, value, timeout = 5000, retry = 3 } = step ;
-
-    await retryWrapper(async () => {
-      const el = await waitForElement(selector, timeout) as any;
-      el.focus();
-
-      // 粘贴事件
-      const evt = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: new DataTransfer(),
-      });
-      evt.clipboardData.setData("text/plain", value);
-      el.dispatchEvent(evt);
-
+    if (mode === 'set') {
       setElementValue(el, value);
       fireInputEvents(el);
-    }, retry);
-  }
-
-async function runWorkflow(steps) {
-    for (const step of steps) {
-      if (step.delay) await sleep(step.delay);
-  
-      switch (step.type) {
-        case 'focus':
-          await doFocus(step);
-          break;
-        case 'input':
-          await doInput(step);
-          break;
-        case 'click':
-          await doClick(step);
-          break;
-        case 'paste':
-          await doPaste(step);
-          break;
+    } else if (mode === 'inner_text') {
+      el.innerText = value;
+      fireInputEvents(el);
+    } else {
+      el.value = '';
+      for (const ch of value) {
+        setElementValue(el, el.value + ch);
+        fireInputEvents(el);
+        await sleep(speed);
       }
     }
-  }
-  
+  }, retry);
+}
 
+export async function doClick(step) {
+  const { selector, retry = 3, timeout = 5000 } = step;
+
+  await retryWrapper(async () => {
+    const el = (await waitForElement(selector, timeout)) as any;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.click();
+    el.dispatchEvent(new Event('click', { bubbles: true }));
+  }, retry);
+}
+
+export async function doPaste(step) {
+  const { selector, value, timeout = 5000, retry = 3 } = step;
+
+  await retryWrapper(async () => {
+    const el = (await waitForElement(selector, timeout)) as any;
+    el.focus();
+
+    // 粘贴事件
+    const evt = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: new DataTransfer(),
+    });
+    evt.clipboardData.setData('text/plain', value);
+    el.dispatchEvent(evt);
+
+    setElementValue(el, value);
+    fireInputEvents(el);
+  }, retry);
+}
+
+async function runWorkflow(steps) {
+  for (const step of steps) {
+    if (step.delay) await sleep(step.delay);
+
+    switch (step.type) {
+      case 'focus':
+        await doFocus(step);
+        break;
+      case 'input':
+        await doInput(step);
+        break;
+      case 'click':
+        await doClick(step);
+        break;
+      case 'refresh':
+        location.reload();
+        return;
+      case 'paste':
+        await doPaste(step);
+        break;
+    }
+  }
+}
 
 async function reRequestFetch({ method, url, headers, body, options }, requestId) {
-    try {
-        console.log(" method, url, headers, body",  method, url, headers, body)
-        const fetchOptions: RequestInit = {
-            method,
-            headers: headers ? { ...headers } : undefined,
-            body: body || undefined,
-            ...options,
-        };
+  try {
+    console.log(' method, url, headers, body', method, url, headers, body);
+    const fetchOptions: RequestInit = {
+      method,
+      headers: headers ? { ...headers } : undefined,
+      body: body || undefined,
+      ...options,
+    };
 
-        const response = await fetch(url, fetchOptions);
-        
-        console.log("response:", response)
-        // clone 响应体，防止消费掉
-        const text = await response.clone().text();
+    const response = await fetch(url, fetchOptions);
 
-        console.log('主动请求 fetch 结果:', {
-            status: response.status,
-            body: text
-        });
+    console.log('response:', response);
+    // clone 响应体，防止消费掉
+    const text = await response.clone().text();
 
-        // 发送到 content 转发
-        window.postMessage({
-            source: "web-hooker-extension",
-            type: "fetch-request-replay",
-            from: "inject",
-            to: "background",
-            requestId,
-            payload: {
-                method,
-                url,
-                body: body,
-                status: response.status,
-                response: text
-            }
-        });
+    console.log('主动请求 fetch 结果:', {
+      status: response.status,
+      body: text,
+    });
 
-        return response;
-    } catch (err) {
-        console.error('fetch 请求失败:', err);
-        window.postMessage({
-            source: "web-hooker-extension",
-            type: "fetch-request-replay",
-            from: "inject",
-            to: "background",
-            error: err,
-            requestId,
-            payload: null
-        });
-        return null;
-    }
+    // 发送到 content 转发
+    window.postMessage({
+      source: 'web-hooker-extension',
+      type: 'fetch-request-replay',
+      from: 'inject',
+      to: 'background',
+      requestId,
+      payload: {
+        method,
+        url,
+        body: body,
+        status: response.status,
+        response: text,
+      },
+    });
+
+    return response;
+  } catch (err) {
+    console.error('fetch 请求失败:', err);
+    window.postMessage({
+      source: 'web-hooker-extension',
+      type: 'fetch-request-replay',
+      from: 'inject',
+      to: 'background',
+      error: err,
+      requestId,
+      payload: null,
+    });
+    return null;
+  }
 }
 
 /**
  *  触发 fetch 请求
  */
 const handleSendBackgroudByFecthproxy = () => {
-    if ((window as any)._web_hooker_fetchproxy_js_added) return;
-    (window as any)._web_hooker_fetchproxy_js_added = true
-    console.log("注入 fetch-request iife")
-    window.addEventListener("message", (event) => {
-        if (event.source !== window) return;
-        if (!event.data || event.data.source !== "web-hooker-extension") return;
+  if ((window as any)._web_hooker_fetchproxy_js_added) return;
+  (window as any)._web_hooker_fetchproxy_js_added = true;
+  console.log('注入 fetch-request iife');
+  window.addEventListener('message', event => {
+    if (event.source !== window) return;
+    if (!event.data || event.data.source !== 'web-hooker-extension') return;
 
-        if (event.data?.from === "background" && event.data?.type === "fetch-request") {
-            console.log("[content] fetch-request event.data.payload ----", event.data.payload)
-            reRequestFetch(event.data.payload, event.data.requestId);
-        } else if (event.data?.from === "background" && event.data?.type === "workflow-request") {
-            const  { workflow } = event.data?.payload?.intercept;
-            console.log("[content] workflow-request ----",event.data )
-            runWorkflow(workflow);
-        }
-    });
-}
+    if (event.data?.from === 'background' && event.data?.type === 'fetch-request') {
+      console.log('[content] fetch-request event.data.payload ----', event.data.payload);
+      reRequestFetch(event.data.payload, event.data.requestId);
+    } else if (event.data?.from === 'background' && event.data?.type === 'workflow-request') {
+      const { workflow } = event.data?.payload?.intercept;
+      console.log('[content] workflow-request ----', event.data);
+      runWorkflow(workflow);
+    }
+  });
+};
 
-export default handleSendBackgroudByFecthproxy
+export default handleSendBackgroudByFecthproxy;

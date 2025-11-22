@@ -24,7 +24,7 @@ export function createApiServer(app, port = 3000) {
        // }  
        // targeturl: 目标url
       const { mode = 'custom', method = 'GET', url, headers = {}, body = null, optionurl = '', sourceid, options, payload = {}, intercept = {}, targeturl = '' } = req.body;
-      if (['custom', 'intercept'].includes(mode)  && !sourceid) return res.status(400).json({ error: 'missing  sourceid' });
+      if (['custom', 'intercept'].includes(mode) && !sourceid) return res.status(400).json({ error: 'missing  sourceid' });
       if (mode === 'custom' && !url) return res.status(400).json({ error: 'missing url ' });
       if (mode === 'intercept' && (!intercept || !Array.isArray(intercept.workflow) || !Array.isArray(intercept.urls))) {
         return res.status(400).json({ error: 'error param: intercept ' });

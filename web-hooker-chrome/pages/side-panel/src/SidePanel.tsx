@@ -1,6 +1,6 @@
 import '@src/SidePanel.css';
 import { useCallback, useEffect, useState } from 'react';
-import { withErrorBoundary, withSuspense } from '@extension/shared';
+import { sleep, withErrorBoundary, withSuspense } from '@extension/shared';
 import { ErrorDisplay, LoadingSpinner } from '@extension/ui';
 
 import { Collapse, Button, Input, message, Space } from 'antd';
@@ -38,7 +38,7 @@ function SidePanel() {
   const handleOpenTab = async (url: string) => {
     if (!url) return message.error('请输入 URL');
     try {
-      const tab = await chrome.tabs.create({ url, active: true });
+      const tab = await chrome.tabs.create({ url, active: false });
       const record = {
         url,
         origin: new URL(url).origin,
@@ -98,6 +98,9 @@ function SidePanel() {
         if (tabMap.has(tabId)) {
           const apiData = tabMap.get(tabId);
           if ( ['intercept', 'openpage'].includes(mode)) {
+            if (mode === 'openpage') {
+              await sleep(1000)
+            }
             chrome.runtime.sendMessage(
               {
                 source: 'web-hooker-extension',
@@ -119,7 +122,8 @@ function SidePanel() {
                   }),
                 );
                 if (mode === 'openpage') {
-                  
+                  console.log("[sidepanel] tabId---", tabId)
+                  chrome.tabs.remove(tabId);
                 }
               },
             );
