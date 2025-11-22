@@ -24,8 +24,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
-chrome.runtime.onMessage.addListener( (msg, sender, sendResponse) => {
-  console.log('background 收到消息:', msg, sender?.tab?.id);
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  console.log('[backgroud] 收到消息:', msg, sender?.tab?.id);
 
   // 转发到 side panel
   if (msg?.type === 'xhr-intercept-response' && sender?.tab?.id) {
@@ -35,22 +35,46 @@ chrome.runtime.onMessage.addListener( (msg, sender, sendResponse) => {
       tabId: sender?.tab?.id,
     });
   } else if (msg?.type === 'fetch-request' && msg.origin) {
-    const { url, method, body,  headers, tabId } = msg.payload;
-     chrome.tabs.sendMessage(tabId, {
-      source: 'web-hooker-extension',
-      from: 'background',
-      type: 'fetch-request',
-      origin: msg.origin,
-      payload: {
-        method,
-        url,
-        headers,
-        body,
+    const { url, method, body, headers, tabId, options } = msg.payload;
+    chrome.tabs.sendMessage(
+      tabId,
+      {
+        source: 'web-hooker-extension',
+        from: 'background',
+        type: 'fetch-request',
+        origin: msg.origin,
+        payload: {
+          method,
+          url,
+          headers,
+          body,
+          options,
+        },
       },
-    }, (result) => {
-      console.log("响应结果 backgroud:", result)
-      sendResponse(result)
-    })
+      result => {
+        console.log('[backgroud]响应结果 fetch-request:', result);
+        sendResponse(result);
+      },
+    );
+    return true;
+  } else if (msg?.type === 'workflow-request' && msg.origin) {
+    const { tabId } = msg.payload;
+    chrome.tabs.sendMessage(
+      tabId,
+      {
+        source: 'web-hooker-extension',
+        from: 'background',
+        type: 'workflow-request',
+        origin: msg.origin,
+        payload: {
+          ...msg.payload,
+        },
+      },
+      result => {
+        console.log('[backgroud]响应结果 workflow-request:', result);
+        sendResponse(result);
+      },
+    );
     return true;
   }
 

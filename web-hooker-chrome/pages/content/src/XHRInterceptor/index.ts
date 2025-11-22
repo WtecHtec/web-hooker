@@ -1,16 +1,4 @@
-function parseXHRHeaders(headerStr) {
-  const headers = {};
-  headerStr
-    .trim()
-    .split(/[\r\n]+/)
-    .forEach(line => {
-      const parts = line.split(': ');
-      const key = parts.shift();
-      const value = parts.join(': ');
-      if (key) headers[key.toLowerCase()] = value;
-    });
-  return headers;
-}
+
 
 const sendResponseData = (url, method, body, response, headersObj) => {
   window.postMessage(
@@ -19,6 +7,7 @@ const sendResponseData = (url, method, body, response, headersObj) => {
       type: 'xhr-intercept-response',
       from: 'inject',
       to: 'background',
+      requestId: window.sessionStorage.getItem('_webhooker_request_id_') || null,
       payload: {
         url,
         method,
@@ -213,31 +202,78 @@ const XHRInterceptor = () => {
       const response = await originalFetch(input, init);
       const clonedResponse = response.clone();
 
-      // 处理响应
-      clonedResponse
-        .text()
-        .then(text => {
-          try {
-            const responseData = JSON.parse(text);
-            sendResponseData(url, method, body, responseData, headers);
-          } catch (e) {
-            sendResponseData(url, method, body, { code: response?.status || 0 }, headers);
-          }
-        })
-        .catch(err => {
-          sendResponseData(
-            url,
-            method,
-            body,
-            {
-              code: 0,
-              error: err?.message || '网络连接失败，请检查网络后重试',
-            },
-            headers,
-          );
-        });
+      if (!response.body || !response.body.getReader) {
+        // 处理响应
+        clonedResponse
+          .text()
+          .then(text => {
+            try {
+              const responseData = JSON.parse(text);
+              sendResponseData(url, method, body, responseData, headers);
+            } catch (e) {
+              sendResponseData(url, method, body, { code: response?.status || 0 }, headers);
+            }
+          })
+          .catch(err => {
+            sendResponseData(
+              url,
+              method,
+              body,
+              {
+                code: 0,
+                error: err?.message || '网络连接失败，请检查网络后重试',
+              },
+              headers,
+            );
+          });
 
-      return response;
+        return response;
+      }
+
+      const reader = clonedResponse.body.getReader();
+
+      const stream = new ReadableStream({
+        start(controller) {
+          let fullValue = ''; // 🔥拼接 SSE 最终 value
+
+          function read() {
+            reader.read().then(({ done, value }) => {
+              if (done) {
+                // 🔥🔥 SSE 完整结束 —— 发送最终结果
+                sendResponseData(
+                  url,
+                  method,
+                  body,
+                  {
+                    type: 'web_hooker_fetch_sse_response',
+                    data: fullValue,
+                  },
+                  headers,
+                );
+                controller.close();
+                return;
+              }
+
+              // 解码 chunk 为文本
+              const chunkText = new TextDecoder().decode(value);
+
+              fullValue += chunkText; // 拼接最终结果
+
+              controller.enqueue(value);
+              read();
+            });
+          }
+
+          read();
+        },
+      });
+
+      // 返回包装后的流，不影响宿主
+      return new Response(stream, {
+        status: clonedResponse.status,
+        statusText: clonedResponse.statusText,
+        headers: clonedResponse.headers,
+      });
     };
 
     (window as any)._webhooker_xhr_interceptor_js_added = true;

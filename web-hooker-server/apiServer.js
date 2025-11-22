@@ -1,7 +1,7 @@
 import express from 'express';
 import { clients, pendingRequests } from './wsServer.js';
 import { genRequestId, sendToClient } from './utils.js';
-
+import { ProofTokenSolver } from './handler/gpt/proofTokenSolver.js'
 export function createApiServer(app, port = 3000) {
   app.use(express.json({ limit: '1mb' }));
 
@@ -10,11 +10,28 @@ export function createApiServer(app, port = 3000) {
       if (clients.size === 0) {
         return res.status(503).json({ error: 'no ws clients connected' });
       }
-
-       // credentials:  omit\same-origin\include
-      const { method = 'GET', url, headers = {}, body = null, optionurl = '', sourceid, options, payload = {} } = req.body;
-      if (!url || !sourceid) return res.status(400).json({ error: 'missing url or sourceid' });
-
+      // mode: 模式：custom（请求模式）intercept(拦截模式【需要配置intercept】) openpage (主动打开tab标签， sourceid 可以为空)
+      // method: 请求类型
+      // url: 发起请求
+      // optionurl: 获取指定的接口的 body\header\method
+      // headers: 请求表头
+       // options : { mode: cors\no-cors\same-origin, credentials:  omit\same-origin\include } fetch请求 options 参数设置
+       // payload : { string: any } 其他业务处理
+       // sourceid ： tab id
+       // intercept: {
+       //  urls: [{}], // 拦截urls  [{ value: '', url: "", regexp: ""}]
+       //  workflow: [{}] // 操作流 
+       // }  
+       // targeturl: 目标url
+      const { mode = 'custom', method = 'GET', url, headers = {}, body = null, optionurl = '', sourceid, options, payload = {}, intercept = {}, targeturl = '' } = req.body;
+      if (['custom', 'intercept'].includes(mode)  && !sourceid) return res.status(400).json({ error: 'missing  sourceid' });
+      if (mode === 'custom' && !url) return res.status(400).json({ error: 'missing url ' });
+      if (mode === 'intercept' && (!intercept || !Array.isArray(intercept.workflow) || !Array.isArray(intercept.urls))) {
+        return res.status(400).json({ error: 'error param: intercept ' });
+      }
+      if (mode === 'openpage' && !targeturl) { 
+        return res.status(400).json({ error: 'error param: targeturl ' });
+      }
       const requestId = genRequestId();
 
        console.log("代理:::", requestId)
@@ -30,6 +47,7 @@ export function createApiServer(app, port = 3000) {
       const targetWs = clients.values().next().value;
       let newUrl = url;
       const { apisource } = payload || {}
+      // 特殊额外的处理
       if (apisource === 'ebk') {
         const { _fxpcqlniredt } =  payload || {}
         newUrl =   `${url}?_fxpcqlniredt=${_fxpcqlniredt}&x-traceID=${_fxpcqlniredt}-${new Date().getTime()}-${Math.floor(1e7 * Math.random())}`;
@@ -37,7 +55,7 @@ export function createApiServer(app, port = 3000) {
       sendToClient(targetWs, {
         type: 'request',
         requestId,
-        payload: { method, url: newUrl, headers, body, optionurl, sourceid, options }
+        payload: { method, url: newUrl, headers, body, optionurl, sourceid, options, ...req.body }
       });
 
       const result = await promise;

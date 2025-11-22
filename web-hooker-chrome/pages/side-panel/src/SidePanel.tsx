@@ -1,5 +1,5 @@
 import '@src/SidePanel.css';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { withErrorBoundary, withSuspense } from '@extension/shared';
 import { ErrorDisplay, LoadingSpinner } from '@extension/ui';
 
@@ -34,9 +34,9 @@ function SidePanel() {
   const [url, setUrl] = useState('');
   const [tabs, setTabs] = useState([]);
 
-  const openTab = async () => {
-    if (!url) return message.error('请输入 URL');
 
+  const handleOpenTab = async (url: string) => {
+    if (!url) return message.error('请输入 URL');
     try {
       const tab = await chrome.tabs.create({ url, active: true });
       const record = {
@@ -50,14 +50,20 @@ function SidePanel() {
       }
       setTabs(prev => [...prev, record]);
       setUrl('');
+      return tab.id
     } catch (e) {
       console.error(e);
-      message.error('打开标签页失败');
+      message.error('[sidepanel]打开标签页失败');
     }
+  };
+  
+  const openTab = async () => {
+    if (!url) return message.error('请输入 URL');
+    handleOpenTab(url)
   };
 
   const sendMsg = async (item, ditem) => {
-    console.log('发送——————', item);
+    console.log('[sidepanel]发送——————', item);
     // source_id \ option_url \ target_url \ body \ params
 
     chrome.runtime.sendMessage(
@@ -73,86 +79,128 @@ function SidePanel() {
         },
       },
       result => {
-        console.log('响应结果: ', result);
+        console.log('[sidepanel] 响应结果: ', result);
       },
     );
   };
 
-  useEffect(() => {
-    console.log('readyState', latestMessage);
+  const handleMessage = useCallback(async (latestMessage: any) => {
     if (latestMessage) {
       const { data } = latestMessage;
       try {
         const dataObj = JSON.parse(data);
         const { requestId, payload } = dataObj;
-        const { url, optionurl, sourceid, method = 'GET', headers = {}, body = null, options } = payload || {};
-        const tabId = Number(sourceid)
-        if (tabMap.has( tabId)) {
+        const { url, optionurl, sourceid, method = 'GET', headers = {}, body = null, options, mode, targeturl } = payload || {};
+        let tabId = Number(sourceid);
+        if (mode === 'openpage') {
+          tabId = await handleOpenTab(targeturl)  as number
+        }
+        if (tabMap.has(tabId)) {
           const apiData = tabMap.get(tabId);
-          // 获取当前的 method \ headers
-          const option = apiData.datas.find(item => {
-            if (optionurl) {
-              return item.url.indexOf(optionurl) > -1
-            } else {
-              return item.url.indexOf(url) > -1
-            }
-          } ) || {};
-          
-          console.log("option----", option)
-          const newHeaders = deepMerge(option.headers || {}, headers)
-          let newBody = option.body;
-          if (option.body && body) {
-            newBody = JSON.stringify(deepMerge(JSON.parse(option.body), body));
-          }
-          // 发起请求
-          chrome.runtime.sendMessage(
-            {
-              source: 'web-hooker-extension',
-              type: 'fetch-request',
-              from: 'sidepanel',
-              to: 'backgroud',
-              origin: apiData.origin,
-              payload: {
-                url,
-                method,
-                tabId: apiData.tabId,
-                headers: newHeaders,
-                body: newBody,
-                options,
+          if ( ['intercept', 'openpage'].includes(mode)) {
+            chrome.runtime.sendMessage(
+              {
+                source: 'web-hooker-extension',
+                type: 'workflow-request',
+                from: 'sidepanel',
+                to: 'backgroud',
+                origin: apiData.origin,
+                payload: {
+                  ...payload,
+                  tabId: apiData.tabId,
+                },
               },
-            },
-            result => {
-              sendMessage(JSON.stringify({
-                type: 'response',
-                requestId,
-                result,
-              }) )
-            },
+              result => {
+                sendMessage(
+                  JSON.stringify({
+                    type: 'response',
+                    requestId,
+                    result,
+                  }),
+                );
+                if (mode === 'openpage') {
+                  
+                }
+              },
+            );
+          } else {
+          
+            // 获取当前的 method \ headers
+            const option =
+              apiData.datas.find(item => {
+                if (optionurl) {
+                  return item.url.indexOf(optionurl) > -1;
+                } else {
+                  return item.url === url;
+                }
+              }) || {};
+
+            console.log('[sidepanel] option----', option);
+
+            const newHeaders = deepMerge(option.headers || {}, headers);
+           
+            let newBody = option.body;
+            if (option.body && body) {
+              newBody = JSON.stringify(deepMerge(JSON.parse(option.body), body));
+            }
+            // 发起请求
+            chrome.runtime.sendMessage(
+              {
+                source: 'web-hooker-extension',
+                type: 'fetch-request',
+                from: 'sidepanel',
+                to: 'backgroud',
+                origin: apiData.origin,
+                payload: {
+                  url,
+                  method,
+                  tabId: apiData.tabId,
+                  headers: newHeaders,
+                  body: newBody,
+                  options,
+                },
+              },
+              result => {
+                sendMessage(
+                  JSON.stringify({
+                    type: 'response',
+                    requestId,
+                    result,
+                  }),
+                );
+              },
+            );
+          }
+        } else {
+          console.log('[sidepanel] 没找到 tab', sourceid);
+          sendMessage(
+            JSON.stringify({
+              type: 'response',
+              requestId,
+              code: '201',
+              result: '没找到 tab',
+            }),
           );
-        }  else {
-          console.log("没找到 tab", sourceid)
-          sendMessage(JSON.stringify({
-            type: 'response',
-            requestId,
-            code: '201',
-            result: "没找到 tab",
-          }) )
         }
       } catch (error) {
-        console.error("处理异常 side panel:",error)
+        console.error('[sidepanel] 处理异常 side panel:', error);
       }
     }
-  }, [latestMessage, sendMessage]);
+  }, [sendMessage]) 
 
+  useEffect(() => {
+    console.log('[sidepanel] latestMessage ----', latestMessage);
+    handleMessage(latestMessage);
+  }, [latestMessage, sendMessage]);
 
   // 拦截xhr
   useEffect(() => {
     const handle = (msg, sender) => {
       if (msg?.type === 'xhr-intercept-response') {
-        console.log('Content -> SidePanel:', msg.payload);
+        console.log('[sidepanel] Content -> SidePanel:', msg.payload);
         if (tabMap.has(msg.tabId) && !isStaticResource(msg.payload.url)) {
           const record = tabMap.get(msg.tabId);
-          record.datas = [...record.datas, msg.payload];
+          record.datas = [msg.payload, ...record.datas];
           setTabs(prev => {
             return prev.map(item => {
               return item.tabId === msg.tabId ? record : item;
@@ -163,11 +211,11 @@ function SidePanel() {
     };
     const handleRemoved = (tabId: number, removeInfo: chrome.tabs.TabRemoveInfo) => {
       if (tabMap.has(tabId)) {
-        tabMap.delete(tabId)
+        tabMap.delete(tabId);
       }
       setTabs(prev => prev.filter(tab => tab.tabId !== tabId));
     };
-  
+
     chrome.tabs.onRemoved.addListener(handleRemoved);
     chrome.runtime.onMessage.addListener(handle);
     return () => {
@@ -200,7 +248,7 @@ function SidePanel() {
           打开
         </Button>
       </div>
-      
+
       <Collapse accordion className={`${tabs.length ? 'visible' : 'hidden'}`}>
         {tabs.map((item, i) => (
           <Collapse.Panel header={item.origin} key={i}>
@@ -210,8 +258,8 @@ function SidePanel() {
                 ? item.datas.map(ditem => {
                     return (
                       <div>
-                        {ditem.url} 
-                        {/* <Button onClick={() => sendMsg(item, ditem)}>发送消息</Button> */}
+                        {ditem.url}
+                        <Button onClick={() => sendMsg(item, ditem)}>发送消息</Button>
                       </div>
                     );
                   })
